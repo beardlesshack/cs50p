@@ -1,126 +1,70 @@
-import random
 import math
 from PIL import Image, ImageDraw
-from fpdf import FPDF
 
-WIDTH = 3300
-HEIGHT = 2550
-MARGIN = 200
+WIDTH, HEIGHT = 3300, 2550
 
+def cubic_bezier(t, p0, p1, p2, p3):
+    cx = (1-t)**3 * p0[0] + 3*(1-t)**2 * t * p1[0] + 3*(1-t) * t**2 * p2[0] + t**3 * p3[0]
+    cy = (1-t)**3 * p0[1] + 3*(1-t)**2 * t * p1[1] + 3*(1-t) * t**2 * p2[1] + t**3 * p3[1]
+    return cx, cy
 
-def main(seed_override=None):
+def draw_layered_bezier(draw, cx, cy, segments, scale, complexity):
+    for layer in range(complexity):
+        full_path = []
+        shift = layer * 3 
+        for p0, p1, p2, p3 in segments:
+            sp0 = (cx + p0[0]*scale, cy - p0[1]*scale + shift)
+            sp1 = (cx + p1[0]*scale, cy - p1[1]*scale + shift)
+            sp2 = (cx + p2[0]*scale, cy - p2[1]*scale + shift)
+            sp3 = (cx + p3[0]*scale, cy - p3[1]*scale + shift)
+            for i in range(0, 51):
+                full_path.append(cubic_bezier(i/50, sp0, sp1, sp2, sp3))
+        draw.line(full_path, fill="black", width=2)
 
-    if seed_override is None:
-        seed = random.randint(1, 100000)
-    else:
-        seed = seed_override
+def draw_final_balanced_paw(draw, cx, cy, global_scale, complexity):
+    """
+    Iteration 3:
+    - Main Pad: Increased (1.1x of global)
+    - Toe Pads: Reverted to standard scale (kept consistent)
+    """
+    
+    # 1. MAIN PAD (ENLARGED)
+    # We increased this from 0.75x to 1.1x for a bolder center
+    main_scale = global_scale * 1.1 
+    main_pad_segments = [
+        ((-30, 30), (-15, 60), (15, 60), (30, 30)),
+        ((30, 30), (45, 10), (35, -20), (20, -25)),
+        ((20, -25), (10, -15), (-10, -15), (-20, -25)),
+        ((-20, -25), (-35, -20), (-45, 10), (-30, 30))
+    ]
+    draw_layered_bezier(draw, cx, cy, main_pad_segments, main_scale, complexity)
 
-    random.seed(seed)
-    print("Seed:", seed)
+    # 2. TOE PADS (STATIC SCALE)
+    # Keeping the 4 pads consistent as requested
+    toe_data = [
+        (-50, 45, 0.8),  # Outer Left
+        (-22, 85, 0.85), # Inner Left
+        (22, 85, 0.85),  # Inner Right
+        (50, 45, 0.8)    # Outer Right
+    ]
 
-    img = Image.new("RGB", (WIDTH, HEIGHT), "white")
-    draw = ImageDraw.Draw(img)
+    toe_shape = [
+        ((0, -15), (-18, -15), (-18, 15), (0, 22)),
+        ((0, 22), (18, 15), (18, -15), (0, -15))
+    ]
 
-    draw_frame(draw)
-    draw_yarn_border(draw)
+    for tx, ty, t_scale in toe_data:
+        # Standardized toe scale
+        final_toe_scale = global_scale * t_scale
+        draw_layered_bezier(draw, cx + tx*global_scale, cy - ty*global_scale, 
+                            toe_shape, final_toe_scale, complexity)
 
-    img_filename = f"yarn_{seed}.png"
-    pdf_filename = f"yarn_{seed}.pdf"
+# --- EXECUTION ---
+img = Image.new("RGB", (WIDTH, HEIGHT), "white")
+draw = ImageDraw.Draw(img)
 
-    img.save(img_filename)
-    create_pdf(img_filename, pdf_filename)
+# Render with the new larger main pad
+draw_final_balanced_paw(draw, WIDTH//2, HEIGHT//2, global_scale=4.5, complexity=8)
 
-    print("Saved:", img_filename, pdf_filename)
-
-
-# simple frame
-def draw_frame(draw):
-    for i in range(6):
-        draw.rectangle(
-            (MARGIN+i, MARGIN+i, WIDTH-MARGIN-i, HEIGHT-MARGIN-i),
-            outline="black"
-        )
-
-
-# MAIN YARN PATH
-def draw_yarn_border(draw):
-
-    points = []
-
-    # rectangle dimensions
-    w = WIDTH - 2*MARGIN
-    h = HEIGHT - 2*MARGIN
-    perimeter = 2*(w + h)
-
-    # yarn parameters
-    base_amp = random.randint(20, 40)
-    base_freq = random.uniform(0.01, 0.03)
-
-    t = 0
-    steps = 20000   # increase for more wraps
-
-    for i in range(steps):
-
-        t += 1
-
-        # move CCW along perimeter
-        travel = (t * 6) % perimeter
-
-        # slowly vary amplitude/frequency (adds realism)
-        amp = base_amp + 10 * math.sin(t * 0.002)
-        freq = base_freq + 0.01 * math.sin(t * 0.001)
-
-        # --- START LOWER RIGHT, MOVE CCW ---
-        if travel < h:
-            # RIGHT EDGE (going UP)
-            x = WIDTH - MARGIN
-            y = HEIGHT - MARGIN - travel
-
-            # oscillate horizontally
-            x += amp * math.sin(travel * freq)
-
-        elif travel < h + w:
-            # TOP EDGE (going LEFT)
-            t2 = travel - h
-            x = WIDTH - MARGIN - t2
-            y = MARGIN
-
-            # oscillate vertically
-            y += amp * math.sin(t2 * freq)
-
-        elif travel < h + w + h:
-            # LEFT EDGE (going DOWN)
-            t2 = travel - (h + w)
-            x = MARGIN
-            y = MARGIN + t2
-
-            # oscillate horizontally
-            x += amp * math.sin(t2 * freq)
-
-        else:
-            # BOTTOM EDGE (going RIGHT)
-            t2 = travel - (h + w + h)
-            x = MARGIN + t2
-            y = HEIGHT - MARGIN
-
-            # oscillate vertically
-            y += amp * math.sin(t2 * freq)
-
-        # slight jitter → makes it look less perfect
-        x += random.uniform(-30, 40)
-        y += random.uniform(-40, 30)
-
-        points.append((x, y))
-
-    draw.line(points, fill="black", width=2)
-
-
-def create_pdf(image_file, pdf_file):
-    pdf = FPDF(orientation="L", unit="pt", format=[WIDTH, HEIGHT])
-    pdf.add_page()
-    pdf.image(image_file, 0, 0, WIDTH, HEIGHT)
-    pdf.output(pdf_file)
-
-
-if __name__ == "__main__":
-    main()
+img.save("balanced_paw_v3.png")
+print("Iteration 3 Complete: Larger main pad with consistent toe sizing.")
