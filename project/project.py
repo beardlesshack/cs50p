@@ -27,6 +27,22 @@ def draw_final_balanced_paw(draw, cx, cy, global_scale, complexity):
     - Main Pad: Increased (1.1x of global)
     - Toe Pads: Reverted to standard scale (kept consistent)
     """
+    import cv2
+import numpy as np
+
+def extract_contours_from_image(image_path):
+    # 1. Load the image in grayscale
+    img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+    
+    # 2. Use Canny Edge Detection to find the 'lines'
+    # Adjust 100, 200 based on the image's contrast
+    edges = cv2.Canny(img, 100, 200)
+    
+    # 3. Find coordinates of the contours
+    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    
+    # 4. Return the points to be fed into your Guilloche/Bezier engine
+    return contours
     
     # 1. MAIN PAD (ENLARGED)
     # We increased this from 0.75x to 1.1x for a bolder center
